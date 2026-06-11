@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chromatic Circle</title>
+<style>
+  /* ---- Minimal dark theme, no external dependencies ---- */
+  :root {
+    --bg: #14161c;
+    --panel: #1d212b;
+    --ink: #e8eaf0;
+    --muted: #9aa3b2;
+    --accent: #6cc6ff;
+    --node: #2b3140;
+    --node-sel: #6cc6ff;
+    --edge: #6cc6ff;
+    --root-ring: #ffcf6c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 24px 16px 48px;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 18px; text-align: center; max-width: 620px; }
+
+  /* Three-column layout: controls | circle | frequency plot + info.
+     Columns wrap, then stack, on narrower windows. */
+  .app {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    align-items: flex-start;
+    width: 100%;
+    max-width: 1300px;
+    justify-content: center;
+  }
+  .col-controls { flex: 0 1 290px; min-width: 260px; }
+  .col-circle   { flex: 1 1 440px; min-width: 300px; max-width: 540px; align-self: center; }
+  .col-info     { flex: 0 1 400px; min-width: 300px; }
+  svg { width: 100%; height: auto; display: block; }
+
+  @media (max-width: 720px) {
+    .col-controls, .col-circle, .col-info { flex-basis: 100%; max-width: 560px; }
+  }
+
+  /* Frequency axis */
+  .axiscaption {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin: 10px 0 2px; color: var(--muted); font-size: 12px;
+  }
+  .axisbtns { display: flex; gap: 8px; }
+  #freqaxis { margin-bottom: 4px; }
+  .fa-axis { stroke: #3a4252; stroke-width: 2.2; }
+  .fa-tick { stroke: #2f3644; stroke-width: 1.6; }
+  .fa-grid { stroke: #262c38; stroke-width: 1.4; }
+  .fa-hz { fill: var(--muted); font-size: 18px; text-anchor: middle; font-variant-numeric: tabular-nums; }
+  .fa-harm { stroke: #5fbf8f; stroke-width: 2.4; }
+  .fa-harmlabel { fill: #5fbf8f; font-size: 18px; text-anchor: middle; font-variant-numeric: tabular-nums; }
+  .fa-name { fill: var(--muted); font-size: 24px; text-anchor: middle; }
+  .fa-name.root { fill: var(--root-ring); font-weight: 600; }
+  .fa-stem { stroke: var(--edge); stroke-width: 3; }
+  .fa-stem.root { stroke: var(--root-ring); }
+  .fa-dot { fill: var(--node-sel); }
+  .fa-dot.root { fill: var(--root-ring); }
+  .fa-val { fill: var(--ink); font-size: 24px; text-anchor: middle; font-variant-numeric: tabular-nums; }
+  .fa-ji { fill: var(--muted); font-size: 18px; text-anchor: middle; font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 820px) {
+    .app { flex-direction: column; align-items: center; }
+    .panel { max-width: 540px; width: 100%; }
+  }
+
+  /* Node + label styling */
+  .node { fill: var(--node); stroke: #3a4252; stroke-width: 1.5; cursor: pointer; transition: fill .12s; }
+  .node:hover { fill: #3a4458; }
+  .node.selected { fill: var(--node-sel); stroke: #bfe6ff; }
+  .node.root { stroke: var(--root-ring); stroke-width: 3.5; }
+  .label { fill: var(--ink); font-size: 15px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; user-select: none; }
+  .node.selected + .label { fill: #0c1018; }
+  .guide { fill: none; stroke: #2a303c; stroke-width: 1; }
+  .edge { fill: rgba(108,198,255,0.10); stroke: var(--edge); stroke-width: 2; stroke-linejoin: round; }
+
+  /* Controls (stacked within the right-hand panel) */
+  .tuning, .controls { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+  .tuning { flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 18px; }
+  .tuning .play { align-self: flex-start; }
+  .controls { margin-bottom: 4px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .tuning label { color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  select, button {
+    background: var(--panel); color: var(--ink); border: 1px solid #333b49;
+    border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer;
+  }
+  button:hover, select:hover { border-color: var(--accent); }
+  input[type="range"] { accent-color: var(--accent); width: 160px; }
+  input[type="number"] {
+    background: var(--panel); color: var(--ink); border: 1px solid #333b49;
+    border-radius: 6px; padding: 4px 6px; width: 78px; font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="number"]:hover { border-color: var(--accent); }
+  input:disabled { opacity: .5; cursor: not-allowed; }
+  .muted-field { transition: opacity .15s; }
+  .muted-field.disabled { opacity: .45; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .readout {
+    background: var(--panel); border: 1px solid #2a303c; border-radius: 10px;
+    padding: 14px 16px; margin-top: 16px; width: 100%;
+  }
+  .readout .row { margin: 4px 0; }
+  .readout .k { color: var(--muted); display: inline-block; min-width: 130px; vertical-align: top; }
+  .readout .v { font-variant-numeric: tabular-nums; }
+  code { color: var(--accent); }
+</style>
+</head>
+<body>
+  <header class="head">
+    <h1>Chromatic Circle</h1>
+    <p class="sub">
+      The 12 pitch classes of 12-tone equal temperament, spaced evenly around a circle
+      (one semitone = 30&deg;). Click notes to build a chord (and hear it); the gold ring marks the root.
+    </p>
+  </header>
+
+  <div class="app">
+    <!-- Column 1: sound & tuning controls + presets -->
+    <aside class="panel col-controls">
+      <h2>Sound &amp; tuning</h2>
+      <div class="tuning">
+        <label>Sound:
+          <select id="sourceSel">
+            <option value="osc">Triangle oscillator</option>
+            <option value="sine">Sine tone</option>
+            <option value="ks">Karplus&ndash;Strong pluck</option>
+          </select>
+        </label>
+        <label>Root (12 o'clock): <select id="rootSel"></select></label>
+        <label>A4 =
+          <input id="a4num" type="number" min="100" max="2000" step="0.1" value="440"> Hz
+          <input id="a4slider" type="range" min="380" max="500" value="440" step="0.5">
+        </label>
+        <label>Ring time: <span id="durval">1.2 s</span>
+          <input id="durslider" type="range" min="0.2" max="8" value="1.2" step="0.1">
+        </label>
+        <label id="rField" class="muted-field disabled">Pluck tone: R = <span id="rval">0.80</span>
+          <span class="hint">(higher = darker)</span>
+          <input id="rSlider" type="range" min="0" max="0.95" value="0.8" step="0.01" disabled>
+        </label>
+        <label>Playback:
+          <select id="playModeSel">
+            <option value="chord">Chord (together)</option>
+            <option value="seq">Sequence (arpeggio)</option>
+          </select>
+        </label>
+        <button id="playBtn" class="play">&#9658; Play chord</button>
+      </div>
+
+      <h2>Presets</h2>
+      <div class="controls" id="presets"></div>
+    </aside>
+
+    <!-- Column 2: the chromatic circle -->
+    <div class="col-circle">
+      <svg id="circle" viewBox="0 0 600 600" aria-label="Chromatic circle"></svg>
+    </div>
+
+    <!-- Column 3: frequency plot + info box -->
+    <aside class="panel col-info">
+      <div class="axiscaption">
+        <span>Frequency axis &mdash; one octave above the root</span>
+        <span class="axisbtns">
+          <button id="harmBtn">Hide harmonics</button>
+          <button id="scaleBtn">Linear</button>
+          <button id="modeBtn">Show ratios</button>
+        </span>
+      </div>
+      <svg id="freqaxis" viewBox="0 0 600 452" aria-label="Frequency axis"></svg>
+
+      <div class="readout" id="readout"></div>
+    </aside>
+  </div>
+
+<script>
+"use strict";
+
+/* ==================================================================
+   1. GEOMETRY
+   The twelve pitch classes sit on a circle, one every 360/12 = 30 deg.
+   We put the ROOT at the top (12 o'clock) and proceed CLOCKWISE in
+   semitone steps, matching how we read a clock face.
+
+   Screen coordinates have y pointing DOWN, so for node index i:
+
+       theta_i = i * 30 deg                       (measured from "up")
+       x_i = cx + R * sin(theta_i)
+       y_i = cy - R * cos(theta_i)
+
+   i = 0 -> (cx, cy - R) (top);  i = 3 -> (cx + R, cy) (3 o'clock).
+   So increasing i moves clockwise, as intended.
+================================================================== */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const CENTER = 300;          // cx = cy (square 600 x 600 viewBox)
+const RADIUS = 220;          // radius of the ring the nodes sit on
+const NODE_R = 22;           // node circle radius
+const N = 12;                // pitch classes per octave
+
+// Pitch-class names (sharps). Index = pitch class, 0 = C.
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+// Node centre positions, fixed by the geometry above.
+const positions = Array.from({ length: N }, (_, i) => {
+  const theta = (i * 2 * Math.PI) / N;           // radians, from "up", clockwise
+  return {
+    x: CENTER + RADIUS * Math.sin(theta),
+    y: CENTER - RADIUS * Math.cos(theta),
+  };
+});
+
+/* ==================================================================
+   2. STATE
+   - selected : Set of NODE indices (geometric positions) chosen.
+   - rootPc   : pitch class placed at the top node (node 0).
+   - a4       : reference frequency of A4 in Hz.
+
+   Node i is i semitones ABOVE the root (clockwise = ascending), so the
+   whole circle spans one octave. The root is anchored in octave 4 at
+   MIDI 60 + rootPc, and node i sounds at MIDI (60 + rootPc) + i. Hence
+
+       pitch class of node i = (rootPc + i) mod 12     (for its name)
+       MIDI of node i        = 60 + rootPc + i         (for its pitch)
+       f = a4 * 2^((m - 69) / 12)                       (MIDI 69 = A4)
+
+   so f(node i) = f(root) * 2^(i/12): node frequencies rise monotonically
+   round the circle and the ratio to the root is simply 2^(i/12).
+================================================================== */
+
+const selected = new Set();
+let rootPc = 0;       // default root = C
+let a4 = 440;         // default reference A4 = 440 Hz
+let freqMode = "hz";      // frequency-axis label mode: "hz" | "ratio"
+let scaleMode = "log";    // frequency-axis x scaling: "log" | "lin"
+let harmonicsOn = true;   // show octave-folded harmonic-series indicators
+
+const pitchClassOfNode = (i) => (rootPc + i) % N;       // for the note name
+const midiOfNode = (i) => 60 + rootPc + i;              // i semitones above the root
+const freqOfMidi = (m) => a4 * Math.pow(2, (m - 69) / 12);
+const freqOfNode = (i) => freqOfMidi(midiOfNode(i));
+
+/* ==================================================================
+   3. AUDIO (Web Audio API)
+   A single AudioContext, created lazily on the first user gesture
+   (browsers block audio until then).
+
+   Two selectable sound sources share the same controls:
+     - "osc" : a triangle oscillator with an exponential gain envelope.
+     - "ks"  : a Karplus-Strong plucked string, synthesised from scratch
+               into an AudioBuffer (see karplusStrongBuffer below).
+================================================================== */
+
+let audioCtx = null;
+
+// Playback parameters / state.
+let soundSource = "osc";   // "osc" (triangle) | "sine" | "ks"
+let playMode = "chord";    // one-shot playback: "chord" (together) | "seq" (arpeggio)
+let chordDur = 1.2;        // "ring time" in seconds (one-shot pluck mode)
+let sustainMode = false;   // slider parked at the far end => infinite sustain
+let sustaining = false;    // a sustained chord is currently ringing
+let heldVoices = [];       // active sustained voices (each exposes retune/release)
+const SUSTAIN_AT = 8;      // slider value (its max) that means "Sustain"
+const PEAK = 0.22;         // per-note peak gain before count-compensation
+const SEQ_STEP = 0.26;     // onset spacing between notes in sequence (arpeggio) mode (s)
+const KS_SUSTAIN_DUR = 12; // KS is a pluck, so "sustain" = a long ring-out (s)
+let ksR = 0.8;             // KS excitation low-pass coefficient (higher => darker)
+
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+
+/* ---- Source A: oscillator (triangle or sine) ---------------------- */
+
+// Oscillator waveform for the current source ("sine" source vs triangle).
+function oscWave() { return soundSource === "sine" ? "sine" : "triangle"; }
+
+// One-shot oscillator note: short attack, exponential decay over `dur`.
+// `when` optionally schedules the onset (used by sequence playback).
+function playOsc(freq, dur, peak, when) {
+  const ctx = ensureAudio();
+  const t0 = when != null ? when : ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = oscWave();
+  osc.frequency.value = freq;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);   // attack
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);   // decay (ring-out)
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.02);
+}
+
+/* ---- Source B: Karplus-Strong plucked string (fractional-delay corrected)
+
+   Plain KS uses an integer delay line of length round(Fs/f0), so the
+   loop period — and hence the pitch — is quantised and drifts sharp or
+   flat (worst at high f0). Adapted from M. J. Newton's MATLAB reference
+   implementation, this version (a) shapes the noise excitation with a
+   one-pole "dynamics" low-pass, and (b) inserts a first-order ALLPASS in
+   the feedback loop to supply the missing fractional sample of delay,
+   correcting the tuning.
+
+   Ideal loop length (the -0.5 accounts for the half-sample group delay
+   of the 0.5(1 + z^-1) loop low-pass):
+
+       Nexact = Fs/f0 - 0.5,    N = floor(Nexact),    d = Nexact - N
+
+   Allpass coefficient for a fractional delay of d samples:
+
+       C = (1 - d) / (1 + d)
+
+   Excitation (one-pole low-pass; larger R => darker pluck):
+
+       x[n] = (1 - R)*u[n] + R*x[n-1],   u[n] ~ Uniform(-1, 1)
+
+   Loop, with w the low-pass output and w1 its previous value:
+
+       w    = (rho/2) * ( y[n-N] + y[n-N-1] )      // damped two-point average
+       y[n] = C*w + w1 - C*y[n-1]                   // allpass (C + z^-1)/(1 + C z^-1)
+       w1   = w
+
+   rho is the loop loss factor, here derived from the requested ring time
+   so the slider sets the decay (~-60 dB over `dur`).
+------------------------------------------------------------------ */
+function karplusStrongBuffer(ctx, freq, dur, peak) {
+  const Fs = ctx.sampleRate;
+  const Nexact = Fs / freq - 0.5;                 // ideal loop length (incl. LPF half-sample)
+  const N = Math.max(1, Math.floor(Nexact));      // integer part of the delay
+  const d = Math.max(1e-4, Nexact - N);           // fractional delay in (0, 1); >0 keeps allpass stable
+  const C = (1 - d) / (1 + d);                    // first-order allpass coefficient
+  const R = ksR;                                  // dynamics (excitation) low-pass coefficient
+
+  const M = Math.max(N + 2, Math.ceil(dur * Fs)); // output length (samples)
+  const periods = Math.max(1, dur * freq);
+  const rho = Math.exp(Math.log(0.001) / periods);// loss factor -> ~-60 dB over `dur`
+  const coef1 = 0.5 * rho;
+
+  const y = new Float32Array(M);
+
+  // Excitation: white noise shaped by the one-pole dynamics filter,
+  // filling the first N samples of the delay line.
+  let xPrev = 0;
+  for (let n = 0; n < N; n++) {
+    const u = Math.random() * 2 - 1;
+    const x = (1 - R) * u + R * xPrev;
+    y[n] = x;
+    xPrev = x;
+  }
+
+  // Special case at index N: y[n-N-1] is undefined, so the averager keeps
+  // only the y[n-N] term and the previous allpass state w1 is absent.
+  let w1 = coef1 * y[0];          // low-pass output for this first step
+  y[N] = C * w1 - C * y[N - 1];   // allpass output (special case)
+
+  // Main loop: low-pass (damped two-point average) feeding the allpass.
+  for (let n = N + 1; n < M; n++) {
+    const w = coef1 * (y[n - N] + y[n - N - 1]);
+    y[n] = C * w + w1 - C * y[n - 1];
+    w1 = w;
+  }
+
+  // Normalise, apply the chord-compensated peak level, and copy out.
+  let maxAbs = 1e-9;
+  for (let n = 0; n < M; n++) maxAbs = Math.max(maxAbs, Math.abs(y[n]));
+  const g = peak / maxAbs;
+  const buffer = ctx.createBuffer(1, M, Fs);
+  const out = buffer.getChannelData(0);
+  for (let n = 0; n < M; n++) out[n] = y[n] * g;
+  return buffer;
+}
+
+// Play a KS pluck; returns { src, gain } so a sustained note can be cut.
+// `when` optionally schedules the onset (used by sequence playback).
+function playKS(freq, dur, peak, when) {
+  const ctx = ensureAudio();
+  const t0 = when != null ? when : ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = karplusStrongBuffer(ctx, freq, dur, peak);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(1, ctx.currentTime);
+  src.connect(gain).connect(ctx.destination);
+  src.start(t0);
+  return { src, gain };
+}
+
+/* ---- Dispatch + chords / sequences -------------------------------- */
+
+// One-shot single note via whichever source is selected.
+function triggerNote(freq, dur, peak, when) {
+  if (soundSource === "ks") playKS(freq, dur, peak, when);
+  else playOsc(freq, dur, peak, when);
+}
+
+// One-shot chord: sound every selected note together, level-compensated.
+function playChord(dur) {
+  const idx = [...selected];
+  if (idx.length === 0) return;
+  const peak = PEAK / Math.sqrt(idx.length);
+  idx.forEach((i) => triggerNote(freqOfNode(i), dur, peak));
+}
+
+// One-shot arpeggio: sound the selected notes in ascending order, spaced by
+// SEQ_STEP; each note still rings for `dur`, so they overlap pleasantly.
+function playSequence(dur) {
+  const idx = [...selected].sort((a, b) => a - b);
+  if (idx.length === 0) return;
+  const t0 = ensureAudio().currentTime;
+  idx.forEach((i, ord) => triggerNote(freqOfNode(i), dur, PEAK * 0.85, t0 + ord * SEQ_STEP));
+}
+
+/* ---- Sustained voices --------------------------------------------
+   A held voice wraps either an oscillator (true infinite hold) or a
+   long KS pluck (a string cannot truly sustain, so we ring it for
+   KS_SUSTAIN_DUR and cut it on release). Each voice exposes retune()
+   and release() so the rest of the code is source-agnostic.
+------------------------------------------------------------------ */
+function makeOscVoice(freq, peak, node) {
+  const ctx = ensureAudio();
+  const t0 = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  osc.type = oscWave();
+  osc.frequency.value = freq;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.02);   // attack, then hold
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t0);
+  return {
+    node,
+    retune(f) { osc.frequency.setValueAtTime(f, ctx.currentTime); },
+    release(r) {
+      const t = ctx.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + r);
+      osc.stop(t + r + 0.02);
+    },
+  };
+}
+
+function makeKSVoice(freq, peak, node) {
+  const ctx = ensureAudio();
+  const { src, gain } = playKS(freq, KS_SUSTAIN_DUR, peak);
+  return {
+    node,
+    retune() { /* pitch is baked into the buffer; retuning re-plucks elsewhere */ },
+    release(r) {
+      const t = ctx.currentTime;
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + r);
+      src.stop(t + r + 0.05);
+    },
+  };
+}
+
+function startSustain() {
+  stopSustain(0.02);                       // clear anything already held
+  const idx = [...selected];
+  const peak = PEAK / Math.sqrt(idx.length || 1);
+  idx.forEach((i) => {
+    const f = freqOfNode(i);
+    heldVoices.push(soundSource === "ks" ? makeKSVoice(f, peak, i) : makeOscVoice(f, peak, i));
+  });
+  sustaining = heldVoices.length > 0;
+  updatePlayButton();
+}
+
+function stopSustain(release = 0.12) {
+  heldVoices.forEach((v) => v.release(release));
+  heldVoices = [];
+  sustaining = false;
+  updatePlayButton();
+}
+
+// Re-voice a ringing chord when the set of notes changes.
+function restartSustain() {
+  if (!sustaining) return;
+  stopSustain(0.04);
+  startSustain();
+}
+
+// Root/A4 changed: glide oscillator voices in place; KS voices can only be
+// re-plucked (allowed for discrete changes like the root, not A4 dragging).
+function retuneHeld(allowRepluck) {
+  if (!sustaining) return;
+  if (soundSource === "ks") {
+    if (allowRepluck) restartSustain();
+  } else {
+    heldVoices.forEach((v) => v.retune(freqOfNode(v.node)));
+  }
+}
+
+// Keep the Play/Sustain button label in step with the current mode/state.
+function updatePlayButton() {
+  const btn = document.getElementById("playBtn");
+  if (!btn) return;
+  if (sustainMode) btn.innerHTML = sustaining ? "&#9632; Stop" : "&#9658; Sustain";
+  else btn.innerHTML = playMode === "seq" ? "&#9658; Play sequence" : "&#9658; Play chord";
+}
+
+/* ==================================================================
+   4. SVG CONSTRUCTION
+================================================================== */
+
+// Small helper for building SVG elements.
+function svgEl(tag, attrs, text) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+const svg = document.getElementById("circle");
+
+// Edge layer first, so nodes render on top of the chord polygon.
+const edgeLayer = document.createElementNS(SVG_NS, "g");
+svg.appendChild(edgeLayer);
+
+// Faint guide circle through the node centres.
+const guide = document.createElementNS(SVG_NS, "circle");
+guide.setAttribute("class", "guide");
+guide.setAttribute("cx", CENTER);
+guide.setAttribute("cy", CENTER);
+guide.setAttribute("r", RADIUS);
+svg.appendChild(guide);
+
+const nodeEls = [];
+const labelEls = [];
+positions.forEach((p, i) => {
+  const circle = document.createElementNS(SVG_NS, "circle");
+  circle.setAttribute("class", "node");
+  circle.setAttribute("cx", p.x);
+  circle.setAttribute("cy", p.y);
+  circle.setAttribute("r", NODE_R);
+  circle.addEventListener("click", () => onNodeClick(i));
+
+  const label = document.createElementNS(SVG_NS, "text");
+  label.setAttribute("class", "label");
+  label.setAttribute("x", p.x);
+  label.setAttribute("y", p.y);
+  label.addEventListener("click", () => onNodeClick(i));
+
+  svg.appendChild(circle);
+  svg.appendChild(label);
+  nodeEls.push(circle);
+  labelEls.push(label);
+});
+
+/* ==================================================================
+   5. INTERACTION + RENDER
+================================================================== */
+
+// Clicking a node toggles it. Adding a note plays a one-shot ping (unless a
+// sustained chord is ringing, in which case we re-voice the held chord).
+function onNodeClick(i) {
+  if (selected.has(i)) {
+    selected.delete(i);
+  } else {
+    selected.add(i);
+    if (!sustaining) triggerNote(freqOfNode(i), chordDur, PEAK);
+  }
+  if (sustaining) restartSustain();
+  render();
+}
+
+// Explicit selection (presets). Indices are NODE positions, relative to root.
+function setSelection(indices) {
+  selected.clear();
+  indices.forEach((i) => selected.add(((i % N) + N) % N));
+  if (sustaining) restartSustain();
+  render();
+}
+
+// Circular interval pattern: gaps between consecutive notes, wrapping
+// around the octave. Always sums to 12.
+function intervalPattern(idx) {
+  if (idx.length < 2) return [];
+  const gaps = [];
+  for (let k = 0; k < idx.length; k++) {
+    const a = idx[k];
+    const b = idx[(k + 1) % idx.length];   // wraps last -> first
+    let gap = ((b - a) % N + N) % N;         // semitones, modulo octave
+    if (gap === 0) gap = N;                   // closing step spans a full octave
+    gaps.push(gap);
+  }
+  return gaps;
+}
+
+function render() {
+  // Labels (rotate with the chosen root) + node highlight/root state.
+  nodeEls.forEach((el, i) => {
+    el.classList.toggle("selected", selected.has(i));
+    el.classList.toggle("root", i === 0);          // node 0 is always the root
+    labelEls[i].textContent = NOTE_NAMES[pitchClassOfNode(i)];
+  });
+
+  // Chord edges: connect selected notes in circular (position) order.
+  edgeLayer.innerHTML = "";
+  const idx = [...selected].sort((a, b) => a - b);
+  if (idx.length >= 2) {
+    const pts = idx.map((i) => `${positions[i].x},${positions[i].y}`).join(" ");
+    const shape = document.createElementNS(SVG_NS, idx.length >= 3 ? "polygon" : "polyline");
+    shape.setAttribute("class", "edge");
+    shape.setAttribute("points", pts);
+    edgeLayer.appendChild(shape);
+  }
+
+  drawReadout(idx);
+  drawFreqAxis(idx);
+}
+
+// Nearest small-integer (just-intonation) ratio for each semitone interval,
+// used in ratio mode to show how equal temperament approximates simple ratios.
+// The tritone (6) is ambiguous; 7:5 is one common choice (45:32 is another).
+const JUST_RATIOS = [
+  [1, 1], [16, 15], [9, 8], [6, 5], [5, 4], [4, 3],
+  [7, 5], [3, 2], [8, 5], [5, 3], [16, 9], [15, 8],
+];
+
+// "Nice" round tick values for a numeric axis spanning [min, max].
+function niceTicks(min, max, target = 6) {
+  const rawStep = (max - min) / target;
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / mag;
+  const step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+  const ticks = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-6; v += step) ticks.push(v);
+  return ticks;
+}
+
+// Draw the selected notes on a frequency axis spanning one octave above the
+// root, [f_root, 2*f_root]. The x-position is a true frequency mapping, either
+// logarithmic (equal semitones => equal spacing: the circle "unrolled") or
+// linear (distance proportional to Hz, so ratios show as proportions). Note
+// names sit underneath at their frequency positions; faint Hz gridlines and
+// labels give the absolute scale; selected notes get a stem, dot and label.
+function drawFreqAxis(idx) {
+  const fa = document.getElementById("freqaxis");
+  fa.innerHTML = "";
+  const xL = 46, xR = 556, W = xR - xL;
+  const topY = 70, dotY = 150, baseY = 300;        // taller canvas (viewBox 600 x 452)
+  const fRoot = freqOfNode(0);
+  const fMax = 2 * fRoot;                          // one octave above the root
+
+  // Frequency -> x. Both scalings map f_root -> xL and 2*f_root -> xR.
+  const xOfFreq = (f) =>
+    scaleMode === "log"
+      ? xL + Math.log2(f / fRoot) * W              // log2 over one octave spans 0..1
+      : xL + (f / fRoot - 1) * W;                  // linear over [f_root, 2 f_root]
+
+  // Faint Hz gridlines + numeric labels (the frequency scale).
+  niceTicks(fRoot, fMax).forEach((hz) => {
+    const x = xOfFreq(hz);
+    fa.appendChild(svgEl("line", { x1: x, y1: topY, x2: x, y2: baseY, class: "fa-grid" }));
+    fa.appendChild(svgEl("text", { x, y: baseY + 70, class: "fa-hz" }, Math.round(hz)));
+  });
+  fa.appendChild(svgEl("text", { x: xR, y: baseY + 70, class: "fa-hz", "text-anchor": "end" }, "Hz"));
+
+  // Harmonic-series indicators (octave-folded into the displayed octave).
+  // The harmonics of the root are at n*f_root; folding each back into
+  // [f_root, 2 f_root) by dividing by 2 until in range gives the just pitches
+  // that consonant notes lock onto (3rd -> fifth, 5th -> major third, ...).
+  // Only odd harmonics give new positions (even ones fold onto lower odds).
+  // Lower harmonics are drawn taller and brighter (stronger / more consonant).
+  if (harmonicsOn) {
+    [3, 5, 7, 9, 11, 13, 15].forEach((n) => {
+      const folded = n / Math.pow(2, Math.floor(Math.log2(n)));   // into [1, 2)
+      const x = xOfFreq(folded * fRoot);
+      const norm = 3 / n;                          // 1 at n=3, smaller for higher n
+      const yTop = baseY - (40 + 100 * norm);      // taller line for lower harmonic, stays below the dots
+      fa.appendChild(svgEl("line",
+        { x1: x, y1: baseY, x2: x, y2: yTop, class: "fa-harm", "stroke-opacity": (0.25 + 0.5 * norm).toFixed(2) }));
+      fa.appendChild(svgEl("text", { x, y: yTop - 6, class: "fa-harmlabel" }, n));
+    });
+  }
+
+  // Baseline.
+  fa.appendChild(svgEl("line", { x1: xL, y1: baseY, x2: xR, y2: baseY, class: "fa-axis" }));
+
+  // Note-name ticks for the 12 equal-tempered notes (k = 0..11) and octave (12).
+  for (let k = 0; k <= N; k++) {
+    const x = xOfFreq(fRoot * Math.pow(2, k / N));
+    fa.appendChild(svgEl("line", { x1: x, y1: baseY - 7, x2: x, y2: baseY + 7, class: "fa-tick" }));
+    const name = NOTE_NAMES[(rootPc + k) % N];     // k = 12 wraps back to the root name
+    const cls = (k === 0 || k === N) ? "fa-name root" : "fa-name";
+    fa.appendChild(svgEl("text", { x, y: baseY + 34, class: cls }, name));
+  }
+
+  // Selected notes: stem + dot + value label. Labels alternate between two
+  // heights (lift) so the larger text doesn't collide on close notes.
+  [...idx].sort((a, b) => a - b).forEach((i, ord) => {
+    const x = xOfFreq(freqOfNode(i));
+    const isRoot = i === 0;
+    const lift = (ord % 2) * 44;                   // every other label raised
+    fa.appendChild(svgEl("line", { x1: x, y1: baseY, x2: x, y2: dotY, class: isRoot ? "fa-stem root" : "fa-stem" }));
+    fa.appendChild(svgEl("circle", { cx: x, cy: dotY, r: 7, class: isRoot ? "fa-dot root" : "fa-dot" }));
+
+    if (freqMode === "hz") {
+      fa.appendChild(svgEl("text", { x, y: dotY - 22 - lift, class: "fa-val" }, freqOfNode(i).toFixed(1)));
+    } else {
+      const ratio = Math.pow(2, i / N);            // f / f_root for an i-semitone interval
+      fa.appendChild(svgEl("text", { x, y: dotY - 42 - lift, class: "fa-val" }, ratio.toFixed(3)));
+      const [num, den] = JUST_RATIOS[i];
+      const dev = Math.round(100 * i - 1200 * Math.log2(num / den));   // ET minus just, in cents
+      const sign = dev > 0 ? "+" : "";
+      fa.appendChild(svgEl("text", { x, y: dotY - 22 - lift, class: "fa-ji" }, `${num}:${den} ${sign}${dev}¢`));
+    }
+  });
+}
+
+function drawReadout(idx) {
+  const el = document.getElementById("readout");
+  if (idx.length === 0) {
+    el.innerHTML = '<div class="row"><span class="k">Root</span><span class="v">' +
+      NOTE_NAMES[rootPc] + '</span></div>' +
+      '<div class="row"><span class="k">&nbsp;</span><span class="v" style="color:var(--muted)">Click notes on the circle to begin.</span></div>';
+    return;
+  }
+  const names = idx.map((i) => NOTE_NAMES[pitchClassOfNode(i)]).join(" – ");
+  const freqs = idx.map((i) => freqOfNode(i).toFixed(2) + " Hz").join(", ");
+  const gaps = intervalPattern(idx);
+  el.innerHTML =
+    `<div class="row"><span class="k">Root</span><span class="v">${NOTE_NAMES[rootPc]}</span></div>` +
+    `<div class="row"><span class="k">Notes (${idx.length})</span><span class="v">${names}</span></div>` +
+    `<div class="row"><span class="k">Frequencies</span><span class="v">${freqs}</span></div>` +
+    `<div class="row"><span class="k">Step pattern</span><span class="v"><code>${gaps.join(" – ")}</code> semitones (sum ${gaps.reduce((a, b) => a + b, 0)})</span></div>`;
+}
+
+/* ==================================================================
+   6. CONTROLS WIRING
+================================================================== */
+
+// Root selector.
+const rootSel = document.getElementById("rootSel");
+NOTE_NAMES.forEach((name, pc) => {
+  const opt = document.createElement("option");
+  opt.value = pc;
+  opt.textContent = name;
+  rootSel.appendChild(opt);
+});
+rootSel.value = rootPc;
+rootSel.addEventListener("change", () => {
+  rootPc = parseInt(rootSel.value, 10);
+  retuneHeld(true);  // discrete change: glide (osc) or re-pluck (KS)
+  render();
+});
+
+// A4 reference: a slider for quick dragging plus a number field for exact
+// typed values. Both drive setA4; whichever one the user did not touch is
+// kept in sync (the slider is clamped to its own range, the value is not).
+const a4slider = document.getElementById("a4slider");
+const a4num = document.getElementById("a4num");
+
+function setA4(value, source) {
+  if (!isFinite(value) || value <= 0) return;   // ignore empty/garbage input
+  a4 = value;
+  if (source !== "slider") {
+    const clamped = Math.min(Math.max(value, +a4slider.min), +a4slider.max);
+    a4slider.value = clamped;
+  }
+  if (source !== "number") {
+    a4num.value = Math.round(value * 10) / 10;
+  }
+  retuneHeld(false); // continuous drag: glide osc voices, don't machine-gun KS
+  render();          // refresh displayed frequencies
+}
+
+a4slider.addEventListener("input", () => setA4(parseFloat(a4slider.value), "slider"));
+a4num.addEventListener("input", () => setA4(parseFloat(a4num.value), "number"));
+
+// Sound-source selector.
+const sourceSel = document.getElementById("sourceSel");
+sourceSel.addEventListener("change", () => {
+  soundSource = sourceSel.value;
+  updateRFieldState();                // the R control only applies to KS
+  if (sustaining) restartSustain();   // re-voice a held chord with the new source
+});
+
+// KS excitation brightness (R). Only meaningful for the Karplus-Strong source,
+// so it is greyed out and disabled when the oscillator is selected.
+const rSlider = document.getElementById("rSlider");
+const rval = document.getElementById("rval");
+const rField = document.getElementById("rField");
+
+function updateRFieldState() {
+  const on = soundSource === "ks";
+  rSlider.disabled = !on;
+  rField.classList.toggle("disabled", !on);
+}
+
+rSlider.addEventListener("input", () => {
+  ksR = parseFloat(rSlider.value);
+  rval.textContent = ksR.toFixed(2);
+  if (sustaining) restartSustain();   // re-pluck held KS notes with the new tone
+});
+
+updateRFieldState();
+
+// Playback mode (chord together vs ascending sequence). Affects the one-shot
+// Play button only; Sustain still holds the whole chord.
+const playModeSel = document.getElementById("playModeSel");
+playModeSel.addEventListener("change", () => {
+  playMode = playModeSel.value;
+  updatePlayButton();
+});
+
+// Ring-time slider. Below the maximum it sets the pluck duration; at the
+// maximum it switches to Sustain mode (the Play button becomes a toggle).
+const durslider = document.getElementById("durslider");
+const durval = document.getElementById("durval");
+durslider.addEventListener("input", () => {
+  const v = parseFloat(durslider.value);
+  if (v >= SUSTAIN_AT) {
+    sustainMode = true;
+    durval.textContent = "Sustain";
+  } else {
+    if (sustaining) stopSustain();   // we are leaving sustain mode
+    sustainMode = false;
+    chordDur = v;
+    durval.textContent = v.toFixed(1) + " s";
+  }
+  updatePlayButton();
+});
+
+// Frequency-axis label mode toggle (absolute Hz <-> ratio to the root).
+const modeBtn = document.getElementById("modeBtn");
+modeBtn.addEventListener("click", () => {
+  freqMode = freqMode === "hz" ? "ratio" : "hz";
+  modeBtn.textContent = freqMode === "hz" ? "Show ratios" : "Show Hz";
+  render();
+});
+
+// Frequency-axis scale toggle (logarithmic <-> linear). Button shows the
+// scaling it will switch TO.
+const scaleBtn = document.getElementById("scaleBtn");
+scaleBtn.addEventListener("click", () => {
+  scaleMode = scaleMode === "log" ? "lin" : "log";
+  scaleBtn.textContent = scaleMode === "log" ? "Linear" : "Log";
+  render();
+});
+
+// Harmonic-series overlay toggle.
+const harmBtn = document.getElementById("harmBtn");
+harmBtn.addEventListener("click", () => {
+  harmonicsOn = !harmonicsOn;
+  harmBtn.textContent = harmonicsOn ? "Hide harmonics" : "Show harmonics";
+  render();
+});
+
+// Play button: pluck the chord (one-shot) or toggle the sustained chord.
+document.getElementById("playBtn").addEventListener("click", () => {
+  ensureAudio();
+  if (sustainMode) {
+    if (sustaining) stopSustain(); else startSustain();
+  } else {
+    stopSustain(0.05);
+    if (playMode === "seq") playSequence(chordDur);
+    else playChord(chordDur);
+  }
+});
+
+/* ==================================================================
+   7. PRESETS (root-relative node positions)
+   Symmetric sets are regular polygons: augmented = equilateral
+   triangle, dim 7th = square, whole-tone = regular hexagon.
+================================================================== */
+const PRESETS = [
+  { name: "Clear",        notes: [] },
+  { name: "Major triad",  notes: [0, 4, 7] },
+  { name: "Minor triad",  notes: [0, 3, 7] },
+  { name: "Dominant 7th", notes: [0, 4, 7, 10] },
+  { name: "Dim 7th",      notes: [0, 3, 6, 9] },           // square
+  { name: "Augmented",    notes: [0, 4, 8] },               // equilateral triangle
+  { name: "Whole-tone",   notes: [0, 2, 4, 6, 8, 10] },     // regular hexagon
+  { name: "Major scale",  notes: [0, 2, 4, 5, 7, 9, 11] },
+];
+
+const presetBar = document.getElementById("presets");
+PRESETS.forEach((p) => {
+  const b = document.createElement("button");
+  b.textContent = p.name;
+  b.addEventListener("click", () => setSelection(p.notes));
+  presetBar.appendChild(b);
+});
+
+// Initial draw.
+render();
+</script>
+</body>
+</html>
