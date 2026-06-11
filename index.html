@@ -685,9 +685,9 @@ function drawFreqAxis(idx) {
   niceTicks(fRoot, fMax).forEach((hz) => {
     const x = xOfFreq(hz);
     fa.appendChild(svgEl("line", { x1: x, y1: topY, x2: x, y2: baseY, class: "fa-grid" }));
-    fa.appendChild(svgEl("text", { x, y: baseY + 70, class: "fa-hz" }, Math.round(hz)));
+    fa.appendChild(svgEl("text", { x, y: baseY + 34, class: "fa-hz" }, Math.round(hz)));
   });
-  fa.appendChild(svgEl("text", { x: xR, y: baseY + 70, class: "fa-hz", "text-anchor": "end" }, "Hz"));
+  fa.appendChild(svgEl("text", { x: xR, y: baseY + 34, class: "fa-hz", "text-anchor": "end" }, "Hz"));
 
   // Harmonic-series indicators (octave-folded into the displayed octave).
   // The harmonics of the root are at n*f_root; folding each back into
@@ -697,13 +697,14 @@ function drawFreqAxis(idx) {
   // Lower harmonics are drawn taller and brighter (stronger / more consonant).
   if (harmonicsOn) {
     [3, 5, 7, 9, 11, 13, 15].forEach((n) => {
-      const folded = n / Math.pow(2, Math.floor(Math.log2(n)));   // into [1, 2)
+      const den = Math.pow(2, Math.floor(Math.log2(n)));  // octave-fold divisor
+      const folded = n / den;                             // ratio in [1, 2), e.g. 3 -> 3:2
       const x = xOfFreq(folded * fRoot);
       const norm = 3 / n;                          // 1 at n=3, smaller for higher n
       const yTop = baseY - (40 + 100 * norm);      // taller line for lower harmonic, stays below the dots
       fa.appendChild(svgEl("line",
         { x1: x, y1: baseY, x2: x, y2: yTop, class: "fa-harm", "stroke-opacity": (0.25 + 0.5 * norm).toFixed(2) }));
-      fa.appendChild(svgEl("text", { x, y: yTop - 6, class: "fa-harmlabel" }, n));
+      fa.appendChild(svgEl("text", { x, y: yTop - 6, class: "fa-harmlabel" }, `${n}:${den}`));
     });
   }
 
@@ -716,7 +717,7 @@ function drawFreqAxis(idx) {
     fa.appendChild(svgEl("line", { x1: x, y1: baseY - 7, x2: x, y2: baseY + 7, class: "fa-tick" }));
     const name = NOTE_NAMES[(rootPc + k) % N];     // k = 12 wraps back to the root name
     const cls = (k === 0 || k === N) ? "fa-name root" : "fa-name";
-    fa.appendChild(svgEl("text", { x, y: baseY + 34, class: cls }, name));
+    fa.appendChild(svgEl("text", { x, y: baseY + 68, class: cls }, name));
   }
 
   // Selected notes: stem + dot + value label. Labels alternate between two
